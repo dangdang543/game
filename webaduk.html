@@ -966,7 +966,7 @@
             const label = problem.branchLabel || (idx + 1);
 
             html += `
-            <div class="quad-card ${activeClass}" onclick="selectProblemFromQuad(${idx})">
+            <div class="quad-card ${activeClass}" data-index="${idx}" onclick="handleQuadCardClick(event, ${idx})">
                 <span class="quad-badge">${label}</span>
                 <svg viewBox="${vb}">
                     ${buildBoardGridHtml(bSize, suffix)}
@@ -993,9 +993,84 @@
         }
     }
 
-    function selectProblemFromQuad(idx) {
+    function selectProblemInQuad(idx, isJump = false) {
         if (idx < 0 || idx >= folderProblems.length) return;
-        loadSgfFromFileList(idx);
+        currentFileIndex = idx;
+        const problem = folderProblems[currentFileIndex];
+        delete problem.answerMoveIndex;
+        currentFolderHash = problem.hash;
+        currentFolderViewBox = getFolderProblemViewBox(problem);
+
+        const { moves } = parseHashData(currentFolderHash);
+        if (isJump) {
+            currentMoveIndex = moves.length / 2;
+        } else if (problem.isProblem) {
+            currentMoveIndex = 0;
+        } else {
+            currentMoveIndex = moves.length / 2;
+        }
+
+        isShowingAnswer = false;
+        updateAnswerToggleButton();
+        updateProblemCounter();
+
+        const newUrlHash = getFolderUrlHash();
+        history.replaceState(null, null, '#' + newUrlHash);
+        render();
+    }
+
+    function placeStoneOnHash(targetHash, moveIdx, bSize, gridX, gridY) {
+        const parsedHash = parseHashData(targetHash);
+        const { board } = computeBoardState(targetHash, moveIdx, bSize);
+        if (gridX < 0 || gridX >= bSize || gridY < 0 || gridY >= bSize) return null;
+        if (board[gridY][gridX] !== null) return null;
+
+        const moves = parsedHash.moves.substring(0, moveIdx * 2) + chars[gridX] + chars[gridY];
+        const newHash = buildHash(parsedHash.setupB, parsedHash.setupW, moves, bSize, -1, parsedHash.memo);
+        return { newHash, nextMoveIndex: moves.length / 2 };
+    }
+
+    function handleQuadCardClick(event, idx) {
+        event.stopPropagation();
+        if (idx < 0 || idx >= folderProblems.length) return;
+
+        // 다른 카드를 클릭한 경우 먼저 해당 문제 선택
+        if (idx !== currentFileIndex) {
+            selectProblemInQuad(idx);
+            return;
+        }
+
+        // 이미 선택된 카드 위를 클릭한 경우 놓아보기 수행
+        const cardEl = event.currentTarget;
+        const cardSvg = cardEl ? cardEl.querySelector('svg') : null;
+        if (!cardSvg) return;
+
+        const ctm = cardSvg.getScreenCTM();
+        if (!ctm) return;
+
+        const point = cardSvg.createSVGPoint();
+        point.x = event.clientX;
+        point.y = event.clientY;
+        const svgPoint = point.matrixTransform(ctm.inverse());
+
+        const gridX = Math.round((svgPoint.x - pad) / step);
+        const gridY = Math.round((svgPoint.y - pad) / step);
+
+        const problem = folderProblems[idx];
+        const bSize = problem.boardSize || 19;
+        const activeHash = currentFolderHash || problem.hash;
+
+        const placed = placeStoneOnHash(activeHash, currentMoveIndex, bSize, gridX, gridY);
+        if (!placed) return;
+
+        delete problem.answerMoveIndex;
+        problem.hash = placed.newHash;
+        currentFolderHash = placed.newHash;
+        currentMoveIndex = placed.nextMoveIndex;
+
+        const newUrlHash = getFolderUrlHash();
+        history.replaceState(null, null, '#' + newUrlHash);
+        render();
     }
 
     function render() {
@@ -1054,26 +1129,20 @@
         let parsedHash = parseHashData(currentHash);
         let bSize = activeProblem ? (activeProblem.boardSize || 19) : (parsedHash.sz_val || 19);
 
-        if (gridX >= 0 && gridX < bSize && gridY >= 0 && gridY < bSize) {
-            let { board } = computeBoardState(currentHash, currentMoveIndex, bSize);
-            if (board[gridY][gridX] !== null) return; 
-            
-            let { setupB, setupW, moves, memo } = parsedHash;
-            
-            moves = moves.substring(0, currentMoveIndex * 2);
-            let nextMove = chars[gridX] + chars[gridY];
-            let newMoves = moves + nextMove;
-            
-            let newHash = buildHash(setupB, setupW, newMoves, bSize, -1, memo);
-            
-            if (isFolderMode) {
-                currentFolderHash = newHash;
-                currentMoveIndex = newMoves.length / 2;
-                render();
-            } else {
-                currentMoveIndex = newMoves.length / 2;
-                setHashInternally(newHash);
+        const placed = placeStoneOnHash(currentHash, currentMoveIndex, bSize, gridX, gridY);
+        if (!placed) return;
+
+        if (isFolderMode) {
+            if (activeProblem) {
+                delete activeProblem.answerMoveIndex;
+                activeProblem.hash = placed.newHash;
             }
+            currentFolderHash = placed.newHash;
+            currentMoveIndex = placed.nextMoveIndex;
+            render();
+        } else {
+            currentMoveIndex = placed.nextMoveIndex;
+            setHashInternally(placed.newHash);
         }
     });
 
@@ -1141,7 +1210,16 @@
             currentMoveIndex--; 
             render(); 
         } else if (isFolderMode) {
-            prevScene(true);
+            if (isQuadGridMode) {
+                const groupStart = Math.floor(currentFileIndex / 4) * 4;
+                if (currentFileIndex > groupStart) {
+                    selectProblemInQuad(currentFileIndex - 1, true);
+                } else {
+                    prevScene(true);
+                }
+            } else {
+                prevScene(true);
+            }
         }
     }
     
@@ -1154,7 +1232,17 @@
             currentMoveIndex++; 
             render(); 
         } else if (isFolderMode) {
-            nextScene();
+            if (isQuadGridMode) {
+                const groupStart = Math.floor(currentFileIndex / 4) * 4;
+                const groupEnd = Math.min(groupStart + 3, folderProblems.length - 1);
+                if (currentFileIndex < groupEnd) {
+                    selectProblemInQuad(currentFileIndex + 1);
+                } else {
+                    nextScene();
+                }
+            } else {
+                nextScene();
+            }
         }
     }
     
@@ -1197,6 +1285,9 @@
             let newHash = buildHash(parsed.setupB, parsed.setupW, moves, bSize, -1, parsed.memo);
 
             if (isFolderMode) {
+                if (folderProblems[currentFileIndex]) {
+                    folderProblems[currentFileIndex].hash = newHash;
+                }
                 currentFolderHash = newHash;
                 currentMoveIndex = moves.length / 2;
                 render();
