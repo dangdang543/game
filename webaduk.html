@@ -349,6 +349,44 @@
     let currentFolderViewBox = '0 0 400 400';
     let currentBoardSizeRendered = -1;
 
+    // 검토 버튼 UI 동기화
+    function syncReviewButtonUI() {
+        const btn = document.getElementById('btn-review');
+        if (!btn) return;
+        if (isReviewMode) {
+            btn.classList.add('active');
+            btn.innerText = '검토 종료';
+        } else {
+            btn.classList.remove('active');
+            btn.innerText = '검토';
+        }
+    }
+
+    // 검토 중이던 수순을 버리고 원래 상태로 되돌림
+    function discardReviewState() {
+        if (!isReviewMode) return;
+        if (savedReviewState) {
+            if (isFolderMode) {
+                const targetIdx = typeof savedReviewState.folderIndex === 'number'
+                    ? savedReviewState.folderIndex
+                    : currentFileIndex;
+                if (folderProblems[targetIdx] && savedReviewState.folderProblemHash !== null) {
+                    folderProblems[targetIdx].hash = savedReviewState.folderProblemHash;
+                }
+                if (targetIdx === currentFileIndex) {
+                    currentFolderHash = savedReviewState.hash;
+                    currentMoveIndex = savedReviewState.index;
+                }
+            } else {
+                currentMoveIndex = savedReviewState.index;
+                setHashInternally(savedReviewState.hash || '');
+            }
+        }
+        savedReviewState = null;
+        isReviewMode = false;
+        syncReviewButtonUI();
+    }
+
     // 감상 버튼 숨김 및 폴더 모드 디자인 처리
     function updateMemoButtonVisibility() {
         const controlsContainer = document.querySelector('.controls-container');
@@ -378,6 +416,7 @@
 
     function toggleQuadGridMode() {
         if (!isFolderMode || folderProblems.length === 0) return;
+        discardReviewState();
         isQuadGridMode = !isQuadGridMode;
         updateGridToggleButton();
         render();
@@ -386,7 +425,7 @@
     // 정답보기 / 정답숨김 토글 (단축키: Space)
     function toggleFullAnswer() {
         if (isReviewMode) {
-            toggleReviewMode();
+            discardReviewState();
         }
 
         isShowingAnswer = !isShowingAnswer;
@@ -993,21 +1032,34 @@
         }
     }
 
-    function selectProblemInQuad(idx, isJump = false) {
+    function selectProblemInQuad(idx, isJump = false, preservePrevMove = false) {
         if (idx < 0 || idx >= folderProblems.length) return;
+
+        // 검토 중이던 문제에서 다른 문제로 넘어가면 검토 수순을 폐기
+        if (isReviewMode) {
+            discardReviewState();
+        }
+
+        // 이전 문제의 진행된 수순을 그대로 남겨두기 위해 저장
+        if (preservePrevMove && currentFileIndex >= 0 && currentFileIndex !== idx && folderProblems[currentFileIndex]) {
+            folderProblems[currentFileIndex].answerMoveIndex = currentMoveIndex;
+        }
+
         currentFileIndex = idx;
         const problem = folderProblems[currentFileIndex];
-        delete problem.answerMoveIndex;
         currentFolderHash = problem.hash;
         currentFolderViewBox = getFolderProblemViewBox(problem);
 
         const { moves } = parseHashData(currentFolderHash);
+        const maxMoves = moves.length / 2;
         if (isJump) {
-            currentMoveIndex = moves.length / 2;
+            currentMoveIndex = maxMoves;
+        } else if (typeof problem.answerMoveIndex === 'number') {
+            currentMoveIndex = Math.min(problem.answerMoveIndex, maxMoves);
         } else if (problem.isProblem) {
             currentMoveIndex = 0;
         } else {
-            currentMoveIndex = moves.length / 2;
+            currentMoveIndex = maxMoves;
         }
 
         isShowingAnswer = false;
@@ -1034,11 +1086,14 @@
         event.stopPropagation();
         if (idx < 0 || idx >= folderProblems.length) return;
 
-        // 다른 카드를 클릭한 경우 먼저 해당 문제 선택
+        // 다른 카드를 클릭한 경우 검토 수순을 버리고 해당 문제 선택 (기존 수순은 유지)
         if (idx !== currentFileIndex) {
-            selectProblemInQuad(idx);
+            selectProblemInQuad(idx, false, true);
             return;
         }
+
+        // 검토 모드가 아닐 때는 착점 금지
+        if (!isReviewMode) return;
 
         // 이미 선택된 카드 위를 클릭한 경우 놓아보기 수행
         const cardEl = event.currentTarget;
@@ -1102,13 +1157,16 @@
     document.getElementById('board-container').addEventListener('click', function(e) {
         if (isFolderMode && isQuadGridMode) return;
 
-        if (isFolderMode && !isReviewMode) {
-            const rect = this.getBoundingClientRect();
-            const clickX = e.clientX - rect.left;
-            if (clickX > rect.width / 2) {
-                goNextMove();
-            } else {
-                goPrevMove();
+        // 검토 모드가 아닐 때는 착점 금지 (폴더 모드에서는 좌/우 클릭으로 수순 이동)
+        if (!isReviewMode) {
+            if (isFolderMode) {
+                const rect = this.getBoundingClientRect();
+                const clickX = e.clientX - rect.left;
+                if (clickX > rect.width / 2) {
+                    goNextMove();
+                } else {
+                    goPrevMove();
+                }
             }
             return;
         }
@@ -1162,6 +1220,9 @@
         isFolderMode = false;
         isQuadGridMode = false;
         isShowingAnswer = false;
+        isReviewMode = false;
+        savedReviewState = null;
+        syncReviewButtonUI();
         updateGridToggleButton();
         updateAnswerToggleButton();
         folderProblems = [];
@@ -1213,7 +1274,7 @@
             if (isQuadGridMode) {
                 const groupStart = Math.floor(currentFileIndex / 4) * 4;
                 if (currentFileIndex > groupStart) {
-                    selectProblemInQuad(currentFileIndex - 1, true);
+                    selectProblemInQuad(currentFileIndex - 1, true, true);
                 } else {
                     prevScene(true);
                 }
@@ -1236,7 +1297,7 @@
                 const groupStart = Math.floor(currentFileIndex / 4) * 4;
                 const groupEnd = Math.min(groupStart + 3, folderProblems.length - 1);
                 if (currentFileIndex < groupEnd) {
-                    selectProblemInQuad(currentFileIndex + 1);
+                    selectProblemInQuad(currentFileIndex + 1, false, true);
                 } else {
                     nextScene();
                 }
@@ -1263,19 +1324,17 @@
     }
 
     function toggleReviewMode() {
-        let btn = document.getElementById('btn-review');
-        isReviewMode = !isReviewMode;
-
-        if (isReviewMode) {
+        if (!isReviewMode) {
             savedReviewState = {
                 hash: isFolderMode ? currentFolderHash : getCleanHash(),
                 index: currentMoveIndex,
+                folderIndex: isFolderMode ? currentFileIndex : -1,
                 folderProblemHash: isFolderMode && folderProblems[currentFileIndex]
                     ? folderProblems[currentFileIndex].hash
                     : null
             };
-            btn.classList.add('active');
-            btn.innerText = '검토 종료';
+            isReviewMode = true;
+            syncReviewButtonUI();
 
             let currentHash = isFolderMode ? currentFolderHash : getCleanHash();
             let parsed = parseHashData(currentHash);
@@ -1296,20 +1355,8 @@
                 setHashInternally(newHash);
             }
         } else {
-            if (isFolderMode) {
-                currentFolderHash = savedReviewState.hash;
-                currentMoveIndex = savedReviewState.index;
-                if (folderProblems[currentFileIndex] && savedReviewState.folderProblemHash !== null) {
-                    folderProblems[currentFileIndex].hash = savedReviewState.folderProblemHash;
-                }
-                render();
-            } else {
-                currentMoveIndex = savedReviewState.index;
-                setHashInternally(savedReviewState.hash || '');
-            }
-            savedReviewState = null;
-            btn.classList.remove('active');
-            btn.innerText = '검토';
+            discardReviewState();
+            render();
         }
     }
 
@@ -1590,6 +1637,9 @@
             isFolderMode = false;
             isQuadGridMode = false;
             isShowingAnswer = false;
+            isReviewMode = false;
+            savedReviewState = null;
+            syncReviewButtonUI();
             updateGridToggleButton();
             updateAnswerToggleButton();
             window.isSgfFileLoading = true;
@@ -1760,6 +1810,12 @@
 
     function loadSgfFromFileList(index, isJump = false) {
         if (index < 0 || index >= folderProblems.length) return;
+
+        // 다른 문제로 전환 시 검토 중이던 수순을 버리고 검토 모드 종료
+        if (isReviewMode) {
+            discardReviewState();
+        }
+
         currentFileIndex = index;
         const problem = folderProblems[currentFileIndex];
         delete problem.answerMoveIndex;
@@ -1776,11 +1832,8 @@
             currentMoveIndex = moves.length / 2;
         }
         
-        isReviewMode = false;
         isShowingAnswer = false;
-        let btnReview = document.getElementById('btn-review');
-        btnReview.classList.remove('active'); btnReview.innerText = '검토';
-        savedReviewState = null;
+        syncReviewButtonUI();
 
         updateProblemCounter();
         
@@ -1802,6 +1855,9 @@
                     isFolderMode = true;
                     isQuadGridMode = false;
                     isShowingAnswer = false;
+                    isReviewMode = false;
+                    savedReviewState = null;
+                    syncReviewButtonUI();
                     updateGridToggleButton();
                     updateAnswerToggleButton();
                     document.getElementById('problem-nav').style.display = 'flex';
@@ -1857,6 +1913,9 @@
             isFolderMode = true;
             isQuadGridMode = false;
             isShowingAnswer = false;
+            isReviewMode = false;
+            savedReviewState = null;
+            syncReviewButtonUI();
             updateGridToggleButton();
             updateAnswerToggleButton();
             document.getElementById('problem-nav').style.display = 'flex';
@@ -1971,3 +2030,4 @@
 </script>
 </body>
 </html>
+```[cite: 1]
