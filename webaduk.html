@@ -278,30 +278,45 @@
             #board-container { border-left: none; border-right: none; border-radius: 0; max-width: 100vw; height: auto; max-height: none; flex: none; width: 100%; order: 4; margin: 5px 0; }
             #board-container.quad-mode { aspect-ratio: 1 / 1; }
             #board-container.six-mode {
-                width: calc(100vw - 64px);
-                max-width: calc(100vw - 64px);
-                height: 98vh;
-                max-height: 98vh;
+                width: 100vw;
+                max-width: 100vw;
+                height: calc(100vh - 64px);
+                max-height: calc(100vh - 64px);
                 margin: 0;
-                border-left: 3px solid #444;
-                border-right: 3px solid #444;
+                border-left: none;
+                border-right: none;
+                border-top: 3px solid #444;
+                border-bottom: 3px solid #444;
+            }
+            #six-grid-container {
+                grid-template-columns: 1fr;
+                grid-template-rows: repeat(2, 1fr);
+                gap: 6px;
+                padding: 6px;
             }
             body.six-mode-active {
                 height: 100vh;
                 overflow: hidden;
-                align-items: center;
+                align-items: flex-start;
                 justify-content: flex-start;
             }
             body.six-mode-active .container {
                 padding: 0;
-                flex-direction: row;
+                flex-direction: column;
                 height: 100vh;
             }
             #btn-home-six {
-                right: 8px;
-                width: 44px;
+                right: auto;
+                left: 50%;
+                top: auto;
+                bottom: 10px;
+                transform: translateX(-50%);
+                width: 56px;
                 height: 44px;
-                font-size: 18px;
+                font-size: 20px;
+            }
+            #btn-home-six:active {
+                transform: translateX(-50%) scale(0.95);
             }
             
             .sidebar, .controls-container { display: contents; }
@@ -430,6 +445,10 @@
 
     let internalHashChange = false;
 
+    function isMobileView() {
+        return window.innerWidth <= 800;
+    }
+
     // 네이버 카페 일대일 채팅창에서 붙는 &close=Y 제거용 헬퍼 함수
     function getCleanHash() {
         let hash = window.location.hash.substring(1);
@@ -520,7 +539,7 @@
         render();
     }
 
-    // 6개(3x2) 모드 진입/종료
+    // 6개(3x2) / 모바일(1x2) 모드 진입/종료
     function enterSixGridMode() {
         if (!isFolderMode || folderProblems.length === 0) return;
         discardReviewState();
@@ -1151,12 +1170,50 @@
         }
     }
 
-    // 6개(가로 3 x 세로 2): 윗줄 3개는 문제(0수), 아랫줄 3개는 바로 위 문제의 해답수순
+    // PC/DeX: 6개(가로 3 x 세로 2) - 윗줄 문제, 아랫줄 해답수순
+    // 모바일: 2개(가로 1 x 세로 2) - 윗줄 정답수순도, 아랫줄 문제
     function renderSixGrid() {
         const boardContainer = document.getElementById('board-container');
         const gridEl = document.getElementById('six-grid-container');
         boardContainer.classList.remove('quad-mode');
         boardContainer.classList.add('six-mode');
+
+        if (isMobileView()) {
+            const problem = folderProblems[currentFileIndex];
+            if (!problem) {
+                gridEl.innerHTML = '';
+                return;
+            }
+            const bSize = problem.boardSize || 19;
+            const vb = getFolderProblemViewBox(problem);
+            const label = problem.branchLabel || (currentFileIndex + 1);
+            const pMoves = parseHashData(problem.hash).moves;
+            const maxMoves = pMoves.length / 2;
+
+            gridEl.innerHTML = `
+            <div class="quad-card">
+                <span class="quad-badge answer-badge">${label} 해답</span>
+                <svg viewBox="${vb}">
+                    ${buildBoardGridHtml(bSize, '_ma0')}
+                </svg>
+            </div>
+            <div class="quad-card">
+                <span class="quad-badge">${label}</span>
+                <svg viewBox="${vb}">
+                    ${buildBoardGridHtml(bSize, '_mp0')}
+                </svg>
+            </div>`;
+
+            const ansStonesEl = gridEl.querySelector('#stones_ma0');
+            if (ansStonesEl) {
+                ansStonesEl.innerHTML = buildStonesHtml(problem.hash, maxMoves, bSize, '_ma0', true);
+            }
+            const probStonesEl = gridEl.querySelector('#stones_mp0');
+            if (probStonesEl) {
+                probStonesEl.innerHTML = buildStonesHtml(problem.hash, 0, bSize, '_mp0', false);
+            }
+            return;
+        }
 
         const startIdx = Math.floor(currentFileIndex / 3) * 3;
         let html = '';
@@ -1351,6 +1408,12 @@
         document.getElementById('status-text').innerText = `${modeText}${nextColor === 'B' ? '흑' : '백'}차례`;
         document.getElementById('move-input').value = moveCount;
     }
+
+    window.addEventListener('resize', () => {
+        if (isFolderMode && isSixGridMode) {
+            renderSixGrid();
+        }
+    });
 
     document.getElementById('board-container').addEventListener('click', function(e) {
         if (isFolderMode && isSixGridMode) {
@@ -1926,6 +1989,11 @@
         let isJump = jumpToEnd === true;
 
         if (isSixGridMode) {
+            if (isMobileView()) {
+                if (currentFileIndex > 0) loadSgfFromFileList(currentFileIndex - 1, false);
+                else alert("첫 번째 장면입니다.");
+                return;
+            }
             const currentGroupStart = Math.floor(currentFileIndex / 3) * 3;
             const prevGroupStart = currentGroupStart - 3;
             if (prevGroupStart >= 0) loadSgfFromFileList(prevGroupStart, false);
@@ -1949,6 +2017,11 @@
         if (!isFolderMode || folderProblems.length === 0) return;
 
         if (isSixGridMode) {
+            if (isMobileView()) {
+                if (currentFileIndex < folderProblems.length - 1) loadSgfFromFileList(currentFileIndex + 1, false);
+                else alert("마지막 장면입니다.");
+                return;
+            }
             const currentGroupStart = Math.floor(currentFileIndex / 3) * 3;
             const nextGroupStart = currentGroupStart + 3;
             if (nextGroupStart < folderProblems.length) loadSgfFromFileList(nextGroupStart, false);
