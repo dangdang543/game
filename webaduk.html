@@ -61,11 +61,14 @@
             background-color: #262626;
             border-color: #444;
             aspect-ratio: auto;
-            width: calc(100vw - 80px);
-            max-width: calc(100vw - 80px);
+            width: calc(100vw - 86px);
+            max-width: calc(100vw - 86px);
             height: 100vh;
             max-height: 100vh;
             flex: 1 1 auto;
+        }
+        #board-container.six-mode.try-mode {
+            cursor: crosshair;
         }
         #six-grid-container {
             display: none;
@@ -117,28 +120,44 @@
             background: rgba(185, 28, 28, 0.85);
         }
 
-        /* 6개 모드일 때 우측에 표시되는 H(Home) 버튼 */
-        #btn-home-six {
+        /* 6개 모드일 때 우측에 표시되는 H(Home) 및 시도 컨트롤 */
+        #six-controls {
             display: none;
             position: fixed;
-            right: 14px;
+            right: 12px;
             top: 50%;
             transform: translateY(-50%);
-            width: 52px;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+            z-index: 1000;
+        }
+        #btn-home-six,
+        #btn-try-six {
+            width: 56px;
             height: 52px;
             border-radius: 10px;
             background-color: #6b7280;
             color: #ffffff;
-            font-size: 22px;
+            font-size: 18px;
             font-weight: bold;
             border: 2px solid #9ca3af;
             box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
-            z-index: 1000;
+            display: flex;
             align-items: center;
             justify-content: center;
         }
-        #btn-home-six:active {
-            transform: translateY(-50%) scale(0.95);
+        #btn-home-six {
+            font-size: 22px;
+        }
+        #btn-try-six.active {
+            background-color: #d97706;
+            border-color: #fcd34d;
+            color: #111827;
+        }
+        #btn-home-six:active,
+        #btn-try-six:active {
+            transform: scale(0.95);
         }
         body.six-mode-active .sidebar {
             display: none !important;
@@ -147,7 +166,7 @@
             gap: 0;
             justify-content: flex-start;
         }
-        body.six-mode-active #btn-home-six {
+        body.six-mode-active #six-controls {
             display: flex;
         }
         
@@ -305,18 +324,23 @@
                 flex-direction: column;
                 height: 100vh;
             }
-            #btn-home-six {
+            #six-controls {
                 right: auto;
                 left: 50%;
                 top: auto;
                 bottom: 10px;
                 transform: translateX(-50%);
-                width: 56px;
-                height: 44px;
-                font-size: 20px;
+                flex-direction: row;
+                gap: 10px;
             }
-            #btn-home-six:active {
-                transform: translateX(-50%) scale(0.95);
+            #btn-home-six,
+            #btn-try-six {
+                width: 64px;
+                height: 44px;
+                font-size: 16px;
+            }
+            #btn-home-six {
+                font-size: 20px;
             }
             
             .sidebar, .controls-container { display: contents; }
@@ -428,7 +452,10 @@
     </div>
 </div>
 
-<button id="btn-home-six" onclick="exitSixGridMode()" title="원래 화면으로 돌아가기">H</button>
+<div id="six-controls">
+    <button id="btn-home-six" onclick="exitSixGridMode()" title="원래 화면으로 돌아가기">H</button>
+    <button id="btn-try-six" onclick="toggleSixTryMode()" title="6개 화면에서 바로 놓아보기">시도</button>
+</div>
 
 <script>
     const chars = 'abcdefghijklmnopqrs';
@@ -441,6 +468,8 @@
     let savedReviewState = null;    
     let isQuadGridMode = false;
     let isSixGridMode = false;
+    let isSixTryMode = false;
+    let sixTryStates = {};
     let isShowingAnswer = false;
 
     let internalHashChange = false;
@@ -475,6 +504,31 @@
             btn.classList.remove('active');
             btn.innerText = '검토';
         }
+    }
+
+    // 6개 모드 시도 버튼 UI 동기화
+    function syncSixTryButtonUI() {
+        const btn = document.getElementById('btn-try-six');
+        const boardContainer = document.getElementById('board-container');
+        if (btn) {
+            btn.classList.toggle('active', isSixTryMode);
+            btn.title = isSixTryMode
+                ? '시도 종료 (좌/우 화면 넘김 다시 활성화)'
+                : '6개 화면에서 바로 놓아보기 (좌/우 화면 넘김 일시 중지)';
+        }
+        if (boardContainer) {
+            boardContainer.classList.toggle('try-mode', isSixGridMode && isSixTryMode);
+        }
+    }
+
+    function toggleSixTryMode() {
+        if (!isFolderMode || !isSixGridMode) return;
+        isSixTryMode = !isSixTryMode;
+        if (!isSixTryMode) {
+            sixTryStates = {};
+        }
+        syncSixTryButtonUI();
+        render();
     }
 
     // 검토 중이던 수순을 버리고 원래 상태로 되돌림
@@ -533,6 +587,9 @@
         if (!isFolderMode || folderProblems.length === 0) return;
         discardReviewState();
         isSixGridMode = false;
+        isSixTryMode = false;
+        sixTryStates = {};
+        syncSixTryButtonUI();
         document.body.classList.remove('six-mode-active');
         isQuadGridMode = !isQuadGridMode;
         updateGridToggleButton();
@@ -545,7 +602,10 @@
         discardReviewState();
         isQuadGridMode = false;
         isSixGridMode = true;
+        isSixTryMode = false;
+        sixTryStates = {};
         document.body.classList.add('six-mode-active');
+        syncSixTryButtonUI();
         updateGridToggleButton();
         render();
     }
@@ -553,7 +613,10 @@
     function exitSixGridMode() {
         isSixGridMode = false;
         isQuadGridMode = false;
+        isSixTryMode = false;
+        sixTryStates = {};
         document.body.classList.remove('six-mode-active');
+        syncSixTryButtonUI();
         updateGridToggleButton();
         render();
     }
@@ -1123,7 +1186,7 @@
     function renderQuadGrid() {
         const boardContainer = document.getElementById('board-container');
         const gridEl = document.getElementById('quad-grid-container');
-        boardContainer.classList.remove('six-mode');
+        boardContainer.classList.remove('six-mode', 'try-mode');
         boardContainer.classList.add('quad-mode');
 
         const startIdx = Math.floor(currentFileIndex / 4) * 4;
@@ -1170,6 +1233,48 @@
         }
     }
 
+    function getSixTryProblemState(idx, problem) {
+        const parsed = parseHashData(problem.hash);
+        const baseMoves = parsed.moves.substring(0, 0);
+        const baseHash = buildHash(parsed.setupB, parsed.setupW, baseMoves, problem.boardSize || 19, -1, parsed.memo);
+        if (!sixTryStates[idx]) {
+            sixTryStates[idx] = { hash: baseHash, moveIndex: 0 };
+        }
+        return sixTryStates[idx];
+    }
+
+    function handleSixCardClick(event, idx, isProblemBoard) {
+        if (!isSixTryMode || !isProblemBoard) return;
+        event.stopPropagation();
+
+        const problem = folderProblems[idx];
+        if (!problem) return;
+
+        const cardEl = event.currentTarget;
+        const cardSvg = cardEl ? cardEl.querySelector('svg') : null;
+        if (!cardSvg) return;
+
+        const ctm = cardSvg.getScreenCTM();
+        if (!ctm) return;
+
+        const point = cardSvg.createSVGPoint();
+        point.x = event.clientX;
+        point.y = event.clientY;
+        const svgPoint = point.matrixTransform(ctm.inverse());
+
+        const gridX = Math.round((svgPoint.x - pad) / step);
+        const gridY = Math.round((svgPoint.y - pad) / step);
+        const bSize = problem.boardSize || 19;
+
+        const tryState = getSixTryProblemState(idx, problem);
+        const placed = placeStoneOnHash(tryState.hash, tryState.moveIndex, bSize, gridX, gridY);
+        if (!placed) return;
+
+        tryState.hash = placed.newHash;
+        tryState.moveIndex = placed.nextMoveIndex;
+        renderSixGrid();
+    }
+
     // PC/DeX: 6개(가로 3 x 세로 2) - 윗줄 문제, 아랫줄 해답수순
     // 모바일: 2개(가로 1 x 세로 2) - 윗줄 정답수순도, 아랫줄 문제
     function renderSixGrid() {
@@ -1177,6 +1282,7 @@
         const gridEl = document.getElementById('six-grid-container');
         boardContainer.classList.remove('quad-mode');
         boardContainer.classList.add('six-mode');
+        syncSixTryButtonUI();
 
         if (isMobileView()) {
             const problem = folderProblems[currentFileIndex];
@@ -1189,6 +1295,7 @@
             const label = problem.branchLabel || (currentFileIndex + 1);
             const pMoves = parseHashData(problem.hash).moves;
             const maxMoves = pMoves.length / 2;
+            const tryState = isSixTryMode ? getSixTryProblemState(currentFileIndex, problem) : null;
 
             gridEl.innerHTML = `
             <div class="quad-card">
@@ -1197,8 +1304,8 @@
                     ${buildBoardGridHtml(bSize, '_ma0')}
                 </svg>
             </div>
-            <div class="quad-card">
-                <span class="quad-badge">${label}</span>
+            <div class="quad-card ${isSixTryMode ? 'active' : ''}" onclick="handleSixCardClick(event, ${currentFileIndex}, true)">
+                <span class="quad-badge">${label}${isSixTryMode ? ' 시도중' : ''}</span>
                 <svg viewBox="${vb}">
                     ${buildBoardGridHtml(bSize, '_mp0')}
                 </svg>
@@ -1210,7 +1317,11 @@
             }
             const probStonesEl = gridEl.querySelector('#stones_mp0');
             if (probStonesEl) {
-                probStonesEl.innerHTML = buildStonesHtml(problem.hash, 0, bSize, '_mp0', false);
+                if (isSixTryMode && tryState) {
+                    probStonesEl.innerHTML = buildStonesHtml(tryState.hash, tryState.moveIndex, bSize, '_mp0', false);
+                } else {
+                    probStonesEl.innerHTML = buildStonesHtml(problem.hash, 0, bSize, '_mp0', false);
+                }
             }
             return;
         }
@@ -1230,10 +1341,11 @@
             const vb = getFolderProblemViewBox(problem);
             const suffix = `_sp${slot}`;
             const label = problem.branchLabel || (idx + 1);
+            const activeClass = isSixTryMode ? 'active' : '';
 
             html += `
-            <div class="quad-card">
-                <span class="quad-badge">${label}</span>
+            <div class="quad-card ${activeClass}" onclick="handleSixCardClick(event, ${idx}, true)">
+                <span class="quad-badge">${label}${isSixTryMode ? ' 시도중' : ''}</span>
                 <svg viewBox="${vb}">
                     ${buildBoardGridHtml(bSize, suffix)}
                 </svg>
@@ -1274,7 +1386,12 @@
 
             const probStonesEl = gridEl.querySelector(`#stones_sp${slot}`);
             if (probStonesEl) {
-                probStonesEl.innerHTML = buildStonesHtml(problem.hash, 0, bSize, `_sp${slot}`, false);
+                if (isSixTryMode) {
+                    const tryState = getSixTryProblemState(idx, problem);
+                    probStonesEl.innerHTML = buildStonesHtml(tryState.hash, tryState.moveIndex, bSize, `_sp${slot}`, false);
+                } else {
+                    probStonesEl.innerHTML = buildStonesHtml(problem.hash, 0, bSize, `_sp${slot}`, false);
+                }
             }
 
             const ansStonesEl = gridEl.querySelector(`#stones_sa${slot}`);
@@ -1392,8 +1509,7 @@
         } else if (isFolderMode && isQuadGridMode) {
             renderQuadGrid();
         } else {
-            boardContainer.classList.remove('quad-mode');
-            boardContainer.classList.remove('six-mode');
+            boardContainer.classList.remove('quad-mode', 'six-mode', 'try-mode');
             drawBoardGrid(bSize);
             applyBoardViewBox();
 
@@ -1404,7 +1520,7 @@
         let { moveCount, startingMoveNum } = computeBoardState(hash, currentMoveIndex, bSize);
         let nextColor = ((moveCount + startingMoveNum - 1) % 2 === 0) ? 'B' : 'W';
         document.getElementById('turn-color').className = `turn-indicator turn-${nextColor}`;
-        let modeText = isReviewMode ? "[검토중] " : "";
+        let modeText = isReviewMode ? "[검토중] " : (isSixGridMode && isSixTryMode ? "[시도중] " : "");
         document.getElementById('status-text').innerText = `${modeText}${nextColor === 'B' ? '흑' : '백'}차례`;
         document.getElementById('move-input').value = moveCount;
     }
@@ -1417,6 +1533,7 @@
 
     document.getElementById('board-container').addEventListener('click', function(e) {
         if (isFolderMode && isSixGridMode) {
+            if (isSixTryMode) return;
             const rect = this.getBoundingClientRect();
             const clickX = e.clientX - rect.left;
             if (clickX > rect.width / 2) {
@@ -1492,7 +1609,10 @@
         isFolderMode = false;
         isQuadGridMode = false;
         isSixGridMode = false;
+        isSixTryMode = false;
+        sixTryStates = {};
         document.body.classList.remove('six-mode-active');
+        syncSixTryButtonUI();
         isShowingAnswer = false;
         isReviewMode = false;
         savedReviewState = null;
@@ -1658,15 +1778,17 @@
         const key = e.key.toLowerCase();
 
         if (isSixGridMode) {
-            if (e.key === 'ArrowLeft' || key === 's' || e.key === 'PageUp' || key === 'w') {
-                e.preventDefault();
-                prevScene();
-            } else if (e.key === 'ArrowRight' || key === 'f' || e.key === 'PageDown' || key === 'r') {
-                e.preventDefault();
-                nextScene();
-            } else if (key === 'h' || e.key === 'Escape') {
+            if (key === 'h' || e.key === 'Escape') {
                 e.preventDefault();
                 exitSixGridMode();
+            } else if (!isSixTryMode) {
+                if (e.key === 'ArrowLeft' || key === 's' || e.key === 'PageUp' || key === 'w') {
+                    e.preventDefault();
+                    prevScene();
+                } else if (e.key === 'ArrowRight' || key === 'f' || e.key === 'PageDown' || key === 'r') {
+                    e.preventDefault();
+                    nextScene();
+                }
             }
             return;
         }
@@ -1925,7 +2047,10 @@
             isFolderMode = false;
             isQuadGridMode = false;
             isSixGridMode = false;
+            isSixTryMode = false;
+            sixTryStates = {};
             document.body.classList.remove('six-mode-active');
+            syncSixTryButtonUI();
             isShowingAnswer = false;
             isReviewMode = false;
             savedReviewState = null;
@@ -1989,6 +2114,9 @@
         let isJump = jumpToEnd === true;
 
         if (isSixGridMode) {
+            isSixTryMode = false;
+            sixTryStates = {};
+            syncSixTryButtonUI();
             if (isMobileView()) {
                 if (currentFileIndex > 0) loadSgfFromFileList(currentFileIndex - 1, false);
                 else alert("첫 번째 장면입니다.");
@@ -2017,6 +2145,9 @@
         if (!isFolderMode || folderProblems.length === 0) return;
 
         if (isSixGridMode) {
+            isSixTryMode = false;
+            sixTryStates = {};
+            syncSixTryButtonUI();
             if (isMobileView()) {
                 if (currentFileIndex < folderProblems.length - 1) loadSgfFromFileList(currentFileIndex + 1, false);
                 else alert("마지막 장면입니다.");
@@ -2171,7 +2302,10 @@
                     isFolderMode = true;
                     isQuadGridMode = false;
                     isSixGridMode = false;
+                    isSixTryMode = false;
+                    sixTryStates = {};
                     document.body.classList.remove('six-mode-active');
+                    syncSixTryButtonUI();
                     isShowingAnswer = false;
                     isReviewMode = false;
                     savedReviewState = null;
@@ -2231,7 +2365,10 @@
             isFolderMode = true;
             isQuadGridMode = false;
             isSixGridMode = false;
+            isSixTryMode = false;
+            sixTryStates = {};
             document.body.classList.remove('six-mode-active');
+            syncSixTryButtonUI();
             isShowingAnswer = false;
             isReviewMode = false;
             savedReviewState = null;
