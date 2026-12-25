@@ -400,7 +400,7 @@
                 <button onclick="downloadSGF()">SGF저장</button>
                 <button onclick="document.getElementById('sgf-file-input').click()">파일열기</button>
                 <button onclick="document.getElementById('sgf-folder-input').click()">폴더열기</button>
-                <button id="btn-review" class="btn-review" onclick="toggleReviewMode()" title="E">검토</button>
+                <button id="btn-review" class="btn-review" onclick="toggleReviewMode()" title="검토 모드">검토</button>
             </div>
             
             <div class="row-move-control">
@@ -453,8 +453,8 @@
 </div>
 
 <div id="six-controls">
-    <button id="btn-home-six" onclick="exitSixGridMode()" title="원래 화면으로 돌아가기">H</button>
-    <button id="btn-try-six" onclick="toggleSixTryMode()" title="6개 화면에서 바로 놓아보기">시도</button>
+    <button id="btn-home-six" onclick="exitSixGridMode()" title="원래 화면으로 돌아가기 (H / Esc)">H</button>
+    <button id="btn-try-six" onclick="toggleSixTryMode()" title="6개 화면에서 바로 놓아보기 (E / ↑)">시도</button>
 </div>
 
 <script>
@@ -513,8 +513,8 @@
         if (btn) {
             btn.classList.toggle('active', isSixTryMode);
             btn.title = isSixTryMode
-                ? '시도 종료 (좌/우 화면 넘김 다시 활성화)'
-                : '6개 화면에서 바로 놓아보기 (좌/우 화면 넘김 일시 중지)';
+                ? '시도 종료 (E / ↑, 좌/우 화면 넘김 다시 활성화)'
+                : '6개 화면에서 바로 놓아보기 (E / ↑, 좌/우 화면 넘김 일시 중지)';
         }
         if (boardContainer) {
             boardContainer.classList.toggle('try-mode', isSixGridMode && isSixTryMode);
@@ -1781,6 +1781,9 @@
             if (key === 'h' || e.key === 'Escape') {
                 e.preventDefault();
                 exitSixGridMode();
+            } else if (key === 'e' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                pressButton('btn-try-six');
             } else if (!isSixTryMode) {
                 if (e.key === 'ArrowLeft' || key === 's' || e.key === 'PageUp' || key === 'w') {
                     e.preventDefault();
@@ -1805,10 +1808,7 @@
         } else if (key === 'd') {
             e.preventDefault();
             pressButton('btn-detail');
-        } else if (key === 'e') {
-            e.preventDefault();
-            pressButton('btn-review');
-        } else if (e.key === 'PageUp' || key === 'w') {
+        } else if (key === 'PageUp' || key === 'w') {
             e.preventDefault();
             if (e.shiftKey) pressButton('btn-prev-problem');
             else pressButton('btn-prev-scene');
@@ -2301,10 +2301,10 @@
                     folderProblems = payload.files;
                     isFolderMode = true;
                     isQuadGridMode = false;
-                    isSixGridMode = false;
+                    isSixGridMode = true;
                     isSixTryMode = false;
                     sixTryStates = {};
-                    document.body.classList.remove('six-mode-active');
+                    document.body.classList.add('six-mode-active');
                     syncSixTryButtonUI();
                     isShowingAnswer = false;
                     isReviewMode = false;
@@ -2364,10 +2364,10 @@
         if (folderProblems.length > 0) {
             isFolderMode = true;
             isQuadGridMode = false;
-            isSixGridMode = false;
+            isSixGridMode = true;
             isSixTryMode = false;
             sixTryStates = {};
-            document.body.classList.remove('six-mode-active');
+            document.body.classList.add('six-mode-active');
             syncSixTryButtonUI();
             isShowingAnswer = false;
             isReviewMode = false;
